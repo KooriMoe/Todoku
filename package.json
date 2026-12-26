@@ -1,0 +1,20 @@
+{
+  "name": "todoku",
+  "version": "1.0.0",
+  "description": "",
+  "main": "src/index.js",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "test": "node test/worker.test.mjs && node --test test/robustness.test.mjs test/viewer.test.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "postal-mime": "^4.3.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

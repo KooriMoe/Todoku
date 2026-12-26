@@ -1,0 +1,21 @@
+{
+  "name": "todoku",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "limits": { "cpu_ms": 30000 }, // needs Workers Paid
+  // Stores originals for the forward button; created on first deploy
+  "kv_namespaces": [{ "binding": "MAIL" }],
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": {
+    // Must be a verified destination address in Email Routing
+    "FORWARD_TO": "you@example.com",
+    // Any address on your inbound domain; used when the button re-sends an email
+    "RESEND_FROM": "fwd@example.com",
+    // This Worker's own address, used by the view button
+    "PUBLIC_URL": "https://todoku.YOUR_SUBDOMAIN.workers.dev",
+    // AI Gateway instead: https://gateway.ai.cloudflare.com/v1/ACCOUNT_ID/GATEWAY_ID/anthropic
+    "ANTHROPIC_BASE_URL": "https://api.anthropic.com"
+  }
+}

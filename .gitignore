@@ -1,0 +1,9 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+.DS_Store
+
+# Personal config and notes
+wrangler.jsonc
+HANDOFF.md
