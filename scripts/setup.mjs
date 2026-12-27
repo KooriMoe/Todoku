@@ -35,9 +35,9 @@ async function telegram(token, method, body = {}) {
     });
     data = await res.json();
   } catch {
-    throw new Error("连不上 Telegram，检查网络后重试"); // the original error may include the token
+    throw new Error("Couldn't reach Telegram. Check your connection and try again."); // the original error may include the token
   }
-  if (!data.ok) throw new Error(`Telegram ${method} 失败：${data.description}`);
+  if (!data.ok) throw new Error(`Telegram ${method} failed: ${data.description}`);
   return data.result;
 }
 
@@ -47,10 +47,10 @@ async function findChat(token, bot) {
     const chat = updates.map((u) => u.message?.chat).findLast((c) => c?.type === "private");
     if (chat) {
       const name = [chat.first_name, chat.username && `@${chat.username}`].filter(Boolean).join(" ");
-      if (/^y/i.test(await rl.question(`邮件发给 ${name}？(y/n) `))) return chat.id;
-      throw new Error("已取消，什么都没改");
+      if (/^y/i.test(await rl.question(`Send notifications to ${name}? (y/n) `))) return chat.id;
+      throw new Error("Cancelled. Run setup again to finish connecting.");
     }
-    await rl.question(`在 Telegram 给 @${bot} 发一条消息，然后按回车 `);
+    await rl.question(`Send @${bot} a message in Telegram, then press Enter `);
   }
 }
 
@@ -59,13 +59,13 @@ try {
   const bot = (await telegram(token, "getMe")).username;
   const { url } = await telegram(token, "getWebhookInfo");
   if (url && url !== WEBHOOK_URL) {
-    const answer = await rl.question(`@${bot} 现在连着 ${new URL(url).hostname}，换成 Todoku？(y/n) `);
-    if (!/^y/i.test(answer)) throw new Error("已取消，什么都没改");
+    const answer = await rl.question(`@${bot} is connected to ${new URL(url).hostname}. Switch it to Todoku? (y/n) `);
+    if (!/^y/i.test(answer)) throw new Error("Cancelled. Nothing was changed.");
   }
   if (url) await telegram(token, "deleteWebhook"); // getUpdates is blocked while a webhook is set
   const chatId = await findChat(token, bot);
   const apiKey = await askSecret("Anthropic API key");
-  if (!apiKey) throw new Error("API key 是空的");
+  if (!apiKey) throw new Error("The API key is empty.");
 
   const webhookSecret = randomBytes(32).toString("hex");
   const upload = spawnSync("npx", ["wrangler", "secret", "bulk"], {
@@ -77,7 +77,7 @@ try {
     }),
     stdio: ["pipe", "inherit", "inherit"],
   });
-  if (upload.status !== 0) throw new Error("密钥上传失败，看上面 wrangler 的报错");
+  if (upload.status !== 0) throw new Error("Couldn't upload the secrets. See the wrangler error above.");
 
   await telegram(token, "setWebhook", {
     url: WEBHOOK_URL,
@@ -85,7 +85,7 @@ try {
     allowed_updates: ["callback_query"],
   });
   await telegram(token, "sendMessage", { chat_id: chatId, text: "Todoku is connected ✅" });
-  console.log("设置完成 ✅");
+  console.log("Setup complete ✅");
 } catch (err) {
   console.error(`✘ ${err.message}`);
   process.exitCode = 1;

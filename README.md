@@ -41,7 +41,7 @@ You need a domain with [Cloudflare Email Routing](https://developers.cloudflare.
    ```
 
 2. Fill in `FORWARD_TO`, `RESEND_FROM` and `PUBLIC_URL` in `wrangler.jsonc`.
-3. Deploy, then connect Claude and Telegram (the setup prompts are in Chinese):
+3. Deploy, then connect Claude and Telegram:
 
    ```bash
    npx wrangler login
