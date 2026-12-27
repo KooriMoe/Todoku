@@ -7,8 +7,8 @@ A Cloudflare Email Worker for the catch-all domain you use to sign up for things
 | Email | Where it goes |
 |---|---|
 | Verification codes and sign-in links | Telegram |
-| Newsletters, promotions, product updates | Telegram, silently, with a short summary |
-| Bills, orders, security alerts, real people | Your inbox, untouched |
+| Newsletters, promotions, product, shipping and progress updates | Telegram, silently, with a short summary |
+| Bills, orders, security alerts, real people | Your inbox, untouched, plus a Telegram notification. It makes a sound only if you need to act. |
 
 ```
 🔑 Your verification code for GitHub: 482913
@@ -22,7 +22,7 @@ Expires in 10 minutes. Ignore this if it wasn't you.
 
 ## Design
 
-- **When in doubt, forward.** If Claude, Telegram, storage or parsing fails, the email goes to your inbox as usual. So do emails over 300 KB.
+- **When in doubt, forward.** If Claude, Telegram, storage or parsing fails, the email goes to your inbox as usual. So do emails over 2 MB.
 - **Claude can't make up a code or a link.** A code is only sent if it appears in the email, and Claude picks links by number instead of writing them.
 - **Only you can view an email.** The viewer is a Telegram Mini App that checks Telegram's signature and your user ID. Scripts in emails never run, and remote images stay blocked until you ask for them.
 - **Originals expire.** Emails sent to Telegram are kept in Workers KV for 30 days.

@@ -10,12 +10,13 @@ const html=`<head><title>x</title></head><p>Hi &amp; <span>12</span><span>34</sp
 async function t(name,a,exp,{size}={}){calls=[];ai=a;const raw=`From: =?utf-8?B?${Buffer.from("小店").toString("base64")}?= <a@shop.com>\r\nTo: x@d.com\r\nSubject: S <b> 50%\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=q\r\n\r\n--q\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${html}\r\n--q\r\nContent-Type: text/plain; name=a.txt\r\nContent-Disposition: attachment; filename=a.txt\r\n\r\nhey\r\n--q--\r\n`;
  await w.email({from:"b@x",to:"x@d.com",headers:new Headers,rawSize:size??raw.length,raw:new Response(raw).body,forward:async x=>calls.push("FWD")},env);
  assert.deepEqual(calls,exp,name);console.log("ok",name)}
-const R=(category,code="",link_id=0)=>()=>({category,code,link_id,service:"Shop",summary:"五折 <3"});
+const R=(category,code="",link_id=0)=>()=>({category,code,link_id,service:"Shop",urgent:false,summary:"五折 <3"});
 await t("code",R("code","123456"),["AI","KV","sendMessage"]);console.log(lastTg.text,lastReq.messages[0].content);
 await t("fake code",R("code","999999"),["AI","FWD"]);
 await t("link",R("code","",1),["AI","KV","sendMessage"]);assert.equal(lastTg.reply_markup.inline_keyboard[0][0].url,"https://x.com/v?a=1&b=2");
 await t("bad link",R("code","",7),["AI","FWD"]);
-await t("forward",R("forward"),["AI","FWD"]);
+await t("forward",R("forward"),["AI","FWD","KV","sendMessage"]);
+tgOk=false;await t("forward, tg down",R("forward"),["AI","FWD","KV","sendMessage"]);tgOk=true;
 await t("api 500",()=>new Response("x",{status:500}),["AI","FWD"]);
 await t("refusal",()=>Response.json({stop_reason:"refusal",content:[]}),["AI","FWD"]);
 await t("big",R("digest"),["FWD"],{size:9e6});

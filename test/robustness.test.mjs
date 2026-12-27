@@ -35,12 +35,12 @@ async function run(html, { claude, telegram } = {}) {
   return seen;
 }
 
-const answer = (fields) => JSON.stringify({ category: "forward", code: "", link_id: 0, service: "Shop", summary: "s", ...fields });
+const answer = (fields) => JSON.stringify({ category: "forward", code: "", link_id: 0, service: "Shop", urgent: false, summary: "s", ...fields });
 
 for (const [name, html] of [
-  ["unclosed <a", "<a ".repeat(95_000)],
-  ["unclosed <style>", "<style>".repeat(42_000)],
-  ["bare <", "<".repeat(290_000)],
+  ["unclosed <a", "<a ".repeat(650_000)],
+  ["unclosed <style>", "<style>".repeat(280_000)],
+  ["bare <", "<".repeat(1_950_000)],
 ]) {
   test(`malformed HTML stays fast: ${name}`, async () => {
     const start = performance.now();
@@ -86,6 +86,7 @@ for (const [name, fields, text] of [
   ["code", { category: "code", code: "123456" }, "🔑 <b>Your verification code for Shop:</b> <code>123456</code>\nfrom: a@shop.com\nto: x@d.com\n\ns"],
   ["link", { category: "code", link_id: 1 }, "🔗 <b>Your verification link for Shop</b>\nfrom: a@shop.com\nto: x@d.com\n\nLink: a.com\ns"],
   ["digest", { category: "digest" }, "📬 <b>Hi</b>\nfrom: a@shop.com\nto: x@d.com\n\ns"],
+  ["inbox", { category: "forward" }, "📥 <b>Hi</b>\nfrom: a@shop.com\nto: x@d.com\n\ns"],
   ["unknown service, nothing to add", { category: "code", code: "123456", service: "", summary: "" }, "🔑 <b>Your verification code:</b> <code>123456</code>\nfrom: a@shop.com\nto: x@d.com"],
 ]) {
   test(`notification format and buttons: ${name}`, async () => {
@@ -93,6 +94,34 @@ for (const [name, fields, text] of [
     assert.equal(message.text, text);
     const buttons = message.reply_markup.inline_keyboard.flat();
     assert.ok(buttons.some((b) => b.web_app?.url.startsWith("https://w/view?id=")), "view button");
-    assert.ok(buttons.some((b) => b.callback_data?.startsWith("fwd:")), "forward button");
+    assert.equal(buttons.some((b) => b.callback_data?.startsWith("fwd:")), fields.category !== "forward", "forward button");
   });
 }
+
+for (const [name, fields, silent] of [
+  ["inbox, action needed", { category: "forward", urgent: true }, false],
+  ["inbox, record", { category: "forward", urgent: false }, true],
+  ["code", { category: "code", code: "123456" }, false],
+  ["digest", { category: "digest" }, true],
+]) {
+  test(`sound: ${name}`, async () => {
+    const seen = await run(HTML, { claude: answer(fields) });
+    assert.equal(seen.telegram[0].disable_notification, silent);
+    assert.equal(seen.forwards, fields.category === "forward" ? 1 : 0);
+  });
+}
+
+test("a failed notification does not forward the email twice", async () => {
+  const seen = await run(HTML, {
+    claude: answer({ category: "forward", urgent: true }),
+    telegram: () => new Response("{}", { status: 500 }),
+  });
+  assert.equal(seen.forwards, 1);
+  assert.match(seen.logs.join(), /forwarded, but not announced/);
+});
+
+test("a large newsletter is triaged, not just forwarded", async () => {
+  const seen = await run(`<p>Sale</p>${"<td style='color:red'>x</td>".repeat(25_000)}`, { claude: answer({ category: "digest" }) });
+  assert.equal(seen.forwards, 0);
+  assert.equal(seen.telegram.length, 1);
+});
