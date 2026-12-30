@@ -21,10 +21,10 @@ async function run(html, { claude, telegram } = {}) {
     const raw = `From: a@shop.com\r\nTo: x@d.com\r\nSubject: Hi\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${html}`;
     const env = {
       FORWARD_TO: "inbox", ANTHROPIC_BASE_URL: "https://api.anthropic.com", TG_TOKEN: "t", TG_CHAT_ID: "1",
-      PUBLIC_URL: "https://w", MAIL: { put: async () => {} },
+      PUBLIC_URL: "https://w", MAIL: { get: async () => null, put: async () => {} },
     };
     const message = {
-      from: "a@shop.com", to: "x@d.com", rawSize: raw.length, raw: new Response(raw).body,
+      from: "a@shop.com", to: "x@d.com", headers: new Headers({ from: "a@shop.com" }), rawSize: raw.length, raw: new Response(raw).body,
       forward: async () => { seen.forwards++; },
     };
     await worker.email(message, env);

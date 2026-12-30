@@ -5,7 +5,7 @@
   "main": "src/index.js",
   "scripts": {
     "setup": "node scripts/setup.mjs",
-    "test": "node test/worker.test.mjs && node --test test/robustness.test.mjs test/viewer.test.mjs"
+    "test": "node test/worker.test.mjs && node --test test/robustness.test.mjs test/viewer.test.mjs test/block.test.mjs"
   },
   "keywords": [],
   "author": "",

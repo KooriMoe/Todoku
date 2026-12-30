@@ -18,6 +18,7 @@ to: github@example.com
 Expires in 10 minutes. Ignore this if it wasn't you.
 
 [ 👀 View email ] [ 📨 Forward original ]
+[ 🚫 Block ]
 ```
 
 ## Design
@@ -25,6 +26,7 @@ Expires in 10 minutes. Ignore this if it wasn't you.
 - **When in doubt, forward.** If Claude, Telegram, storage or parsing fails, the email goes to your inbox as usual. So do emails over 2 MB.
 - **Claude can't make up a code or a link.** A code is only sent if it appears in the email, and Claude picks links by number instead of writing them.
 - **Only you can view an email.** The viewer is a Telegram Mini App that checks Telegram's signature and your user ID. Scripts in emails never run, and remote images stay blocked until you ask for them.
+- **Block a sender, or retire one of your addresses.** Blocked mail is dropped without a bounce, so senders don't write the address off and it works again once unblocked.
 - **Originals expire.** Emails sent to Telegram are kept in Workers KV for 30 days.
 
 Email text is sent to the Claude API for sorting, and summaries pass through Telegram.

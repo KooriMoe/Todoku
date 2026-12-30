@@ -1,10 +1,13 @@
-import PostalMime from "postal-mime";
+import PostalMime, { addressParser } from "postal-mime";
 import { viewerContent, viewerPage } from "./viewer.js";
 
 const MODEL = "claude-sonnet-5-6";
 const MAX_SIZE = 2 * 1024 * 1024; // bigger emails are forwarded unparsed
 const MAX_BODY = 8000; // characters sent to Claude
 const KEEP_SECONDS = 30 * 24 * 60 * 60; // originals auto-delete after 30 days
+
+const BLOCK_BUTTON = { text: "🚫 Block", callback_data: "ask:" };
+const CANCEL_BUTTON = { text: "Cancel", callback_data: "bak:" };
 
 const SYSTEM = `You triage email sent to addresses used only for website sign-ups. Pick one category:
 - "code": contains a verification code, or a link needed right now to sign in, verify an address, or reset a password.
@@ -55,7 +58,7 @@ export default {
     if (!handled && !forwarded) await forward();
   },
 
-  // The email viewer, and the Telegram webhook for the "forward original" button.
+  // The email viewer, and the Telegram webhook for the notification buttons.
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (pathname === "/view" && request.method === "GET") return viewerPage();
@@ -67,20 +70,30 @@ export default {
       return new Response("Forbidden", { status: 403 });
     }
     const { callback_query: query } = await request.json();
-    if (query?.data?.startsWith("fwd:") && String(query.message?.chat.id) === String(env.TG_CHAT_ID)) {
-      await onForwardButton(query, env);
+    if (query?.data && String(query.message?.chat.id) === String(env.TG_CHAT_ID)) {
+      const value = query.data.slice(4);
+      if (query.data.startsWith("fwd:")) await onForwardButton(query, value, env);
+      if (query.data === BLOCK_BUTTON.callback_data) await onBlockMenu(query, true, env);
+      if (query.data === CANCEL_BUTTON.callback_data) await onBlockMenu(query, false, env);
+      if (query.data.startsWith("blk:")) await onBlockButton(query, "to", value, true, env);
+      if (query.data.startsWith("unb:")) await onBlockButton(query, "to", value, false, env);
+      if (query.data.startsWith("blf:")) await onBlockButton(query, "from", value, true, env);
+      if (query.data.startsWith("unf:")) await onBlockButton(query, "from", value, false, env);
     }
     return new Response("ok");
   },
 };
 
 async function triage(message, env, forward) {
+  // Dropped silently: a bounce could get the address suppressed by the sender, and unblocking wouldn't undo that.
+  const from = senderOf(message);
+  const blocked = await Promise.all([isBlocked("to", message.to, env), isBlocked("from", from, env)]);
+  if (blocked.includes(true)) return true;
   if (message.rawSize > MAX_SIZE) return false;
 
   const raw = await new Response(message.raw).arrayBuffer();
   const mail = await PostalMime.parse(raw);
   const subject = mail.subject || "(no subject)";
-  const from = mail.from?.address || message.from;
   const { text, links } = extractText(mail);
 
   const result = await askClaude(
@@ -94,7 +107,7 @@ async function triage(message, env, forward) {
   const service = escapeHtml(result.service.replace(/\s+/g, " ").trim().slice(0, 60));
   const forService = service && ` for ${service}`;
   let linkHost = "";
-  let headline = `${toInbox ? "📥" : "📬"} <b>${escapeHtml(subject.slice(0, 200))}</b>`;
+  let headline = `${toInbox ? "📥" : "📬"} <b>${escapeHtml(subject.replace(/\s+/g, " ").slice(0, 200))}</b>`; // one line: the block menu reads the lines below it
   if (result.category === "code") {
     const link = links[result.link_id - 1];
     const code = squash(result.code);
@@ -117,6 +130,7 @@ async function triage(message, env, forward) {
     { text: "👀 View email", web_app: { url: `${env.PUBLIC_URL}/view?id=${id}` } },
     ...(toInbox ? [] : [{ text: "📨 Forward original", callback_data: `fwd:${id}` }]),
   ]);
+  if (blockButton("from", from, true) || blockButton("to", message.to, true)) buttons.push([BLOCK_BUTTON]);
 
   await telegram(env, "sendMessage", {
     chat_id: env.TG_CHAT_ID,
@@ -168,10 +182,10 @@ async function askClaude(env, content) {
   }
 }
 
-async function onForwardButton(query, env) {
+async function onForwardButton(query, id, env) {
   let notice;
   try {
-    const raw = await env.MAIL.get(query.data.slice(4), "arrayBuffer");
+    const raw = await env.MAIL.get(id, "arrayBuffer");
     if (!raw) {
       notice = "This email has expired";
     } else {
@@ -182,6 +196,89 @@ async function onForwardButton(query, env) {
     console.error("resend failed:", err.message);
     notice = "Couldn't forward it. Tap again to retry.";
   }
+  await answerButton(query, notice, env);
+}
+
+// Swaps the Block button for a choice of sender or recipient, and back.
+async function onBlockMenu(query, open, env) {
+  let rows = [[BLOCK_BUTTON]];
+  if (open) {
+    // The notification's own text, so this keeps working after the original email expires.
+    const [, from, to] = (query.message.text ?? "").split("\n");
+    const choices = [
+      from?.startsWith("from: ") && blockButton("from", from.slice(6), true),
+      to?.startsWith("to: ") && blockButton("to", to.slice(4), true),
+    ].filter(Boolean);
+    if (!choices.length) return answerButton(query, "Can't block from this message. Use a newer one.", env);
+    rows = [...choices.map((button) => [button]), [CANCEL_BUTTON]];
+  }
+  try {
+    await setBlockRows(query.message, rows, env);
+  } catch (err) {
+    console.error(err.message);
+    return answerButton(query, "Something went wrong. Tap again to retry.", env);
+  }
+  await answerButton(query, undefined, env);
+}
+
+// Each change posts a message with the opposite button, so a blocked address stays easy to find and undo.
+async function onBlockButton(query, kind, address, blocked, env) {
+  try {
+    if (blocked) await env.MAIL.put(blockKey(kind, address), "1");
+    else await env.MAIL.delete(blockKey(kind, address));
+  } catch (err) {
+    console.error("block change failed:", err.message);
+    return answerButton(query, `Couldn't ${blocked ? "block" : "unblock"} it. Tap again to retry.`, env);
+  }
+  await answerButton(query, blocked ? "Blocked 🚫" : "Unblocked ✅", env);
+  try {
+    await telegram(env, "sendMessage", {
+      chat_id: env.TG_CHAT_ID,
+      parse_mode: "HTML",
+      text: `${blocked ? "🚫 Blocked" : "✅ Unblocked"} mail ${kind} <code>${escapeHtml(address)}</code>`,
+      link_preview_options: { is_disabled: true },
+      disable_notification: true,
+      reply_markup: { inline_keyboard: [[blockButton(kind, address, !blocked)]] },
+    });
+    const menuOpen = query.message.reply_markup?.inline_keyboard.flat().some((b) => b.callback_data === CANCEL_BUTTON.callback_data);
+    if (menuOpen) await setBlockRows(query.message, [[BLOCK_BUTTON]], env);
+  } catch (err) {
+    console.error(err.message);
+  }
+}
+
+async function setBlockRows(message, rows, env) {
+  const others = (message.reply_markup?.inline_keyboard ?? []).filter(([b]) => !/^(ask|bak|blk|blf):/.test(b.callback_data ?? ""));
+  await telegram(env, "editMessageReplyMarkup", {
+    chat_id: env.TG_CHAT_ID,
+    message_id: message.message_id,
+    reply_markup: { inline_keyboard: [...others, ...rows] },
+  });
+}
+
+async function isBlocked(kind, address, env) {
+  // An address too long for a button can't have been blocked, and could exceed KV's key limit.
+  return blockButton(kind, address, true) !== null && (await env.MAIL.get(blockKey(kind, address))) !== null;
+}
+
+function blockKey(kind, address) {
+  return `${kind === "from" ? "blocked-from" : "blocked"}:${address.toLowerCase()}`;
+}
+
+function blockButton(kind, address, block) {
+  const action = kind === "from" ? (block ? "blf" : "unf") : block ? "blk" : "unb";
+  const data = `${action}:${address}`;
+  if (!address || new TextEncoder().encode(data).length > 64) return null; // Telegram would reject the whole message
+  return { text: `${block ? "🚫 Block" : "Unblock"} ${kind}: ${address}`, callback_data: data };
+}
+
+// The visible sender, read without parsing the body so it's known for large emails too.
+function senderOf(message) {
+  const header = addressParser(message.headers.get("from") ?? "")[0]?.address;
+  return (header || message.from).replace(/\s+/g, " ").trim();
+}
+
+async function answerButton(query, notice, env) {
   try {
     await telegram(env, "answerCallbackQuery", { callback_query_id: query.id, text: notice });
   } catch (err) {
